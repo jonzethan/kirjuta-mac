@@ -13,6 +13,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     /// Akna sulgemisel jääb äpp menüüribale (dikteerimise kiirklahv töötab edasi).
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// SwiftUI `openWindow` (salvestatakse põhiakna avamisel) – suletud akna taasloomiseks.
+    var openMain: (() -> Void)?
+
+    /// Dokiikooni klõps: too põhiaken tagasi (minimeeritud → taasta, peidetud/suletud → ava uuesti).
+    /// SwiftUI `Window` + `MenuBarExtra` korral ei tee süsteem seda alati ise.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        MainActor.assumeIsolated { Self.showMainWindow(open: openMain) }
+        return false
+    }
+
+    @MainActor static func showMainWindow(open: (() -> Void)?) {
+        NSApp.setActivationPolicy(.regular)
+        if NSApp.isHidden { NSApp.unhide(nil) }
+        if let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) {
+            if w.isMiniaturized { w.deminiaturize(nil) }
+            w.makeKeyAndOrderFront(nil)
+        } else {
+            open?()
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
 }
 
 struct KirjutaApp: App {
@@ -26,6 +48,7 @@ struct KirjutaApp: App {
                 .preferredColorScheme(.dark)
                 .frame(minWidth: 900, minHeight: 560)
                 .onAppear { delegate.model = model; model.dictation.registerHotkey() }
+                .background(OpenMainCapture(delegate: delegate))
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1200, height: 780)
@@ -248,8 +271,16 @@ struct MenuBarMenu: View {
     }
 
     private func showMain() {
-        openWindow(id: "main")
-        NSApp.activate(ignoringOtherApps: true)
+        AppDelegate.showMainWindow(open: { openWindow(id: "main") })
+    }
+}
+
+/// Jätab `openWindow` toimingu AppDelegate'ile meelde (dokiklõpsu jaoks).
+private struct OpenMainCapture: View {
+    let delegate: AppDelegate
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Color.clear.onAppear { delegate.openMain = { openWindow(id: "main") } }
     }
 }
 
